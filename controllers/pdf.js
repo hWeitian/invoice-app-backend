@@ -1,5 +1,5 @@
 const multer = require("multer");
-const { getPdfPath, readPdf } = require("../utils/pdfStorage");
+const { getPdfPath, readPdf, createPdfLink } = require("../utils/pdfStorage");
 
 // Reads a request that holds a PDF ("pdf") and the details of its record
 // ("data"). The PDF is kept in memory, not saved on the server.
@@ -77,4 +77,18 @@ function openPdf(model) {
   };
 }
 
-module.exports = { receivePdf, openPdf };
+/**
+ * Replace the stored "Link" of each exported row with one that opens the PDF
+ * @param {object[]} records Sequelize records with a "Link" column
+ * @returns {Promise<object[]>} plain rows
+ */
+function withPdfLinks(records) {
+  return Promise.all(
+    records.map(async (record) => {
+      const row = record.toJSON();
+      return { ...row, Link: await createPdfLink(row.Link) };
+    })
+  );
+}
+
+module.exports = { receivePdf, openPdf, withPdfLinks };
