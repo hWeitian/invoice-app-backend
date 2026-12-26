@@ -32,5 +32,8 @@ Backend for [invoiceGenie](https://github.com/hWeitian/invoice-app-frontend)
   BASEURL= <Auth0 base URL>
   SENDGRID_API_KEY= <SendGrid API Key>
   SG_EMAIL= <Email address configured in SendGrid>
+  FIREBASE_STORAGE_BUCKET= <Firebase Storage bucket name>
+  FIREBASE_SERVICE_ACCOUNT_BASE64= <Firebase service account key file, base64 encoded>
   ```
+- PDFs are saved in the `local-test/` folder of the bucket unless `NODE_ENV=production`
 - `npm start` to start database locally
