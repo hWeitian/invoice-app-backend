@@ -1,6 +1,7 @@
 const { db, sequelize } = require("../db/models/index");
 const { Op } = require("sequelize");
 const { deleteOrderByInsertionOrder } = require("../controllers/order");
+const { savePdf } = require("../utils/pdfStorage");
 
 const { InsertionOrder, Order, Company, Contact, Product, Magazine } = db;
 
@@ -57,24 +58,36 @@ async function insertEmptyRow(req, res) {
 async function updateRow(req, res) {
   const { id } = req.params;
   const data = req.body;
-  const newData = {
-    date: data.ioDate,
-    companyId: data.companies.id,
-    contactId: data.contacts.id,
-    adminId: data.adminId,
-    discount: data.discount,
-    usdGst: data.usdGst,
-    netAmount: data.netAmount,
-    totalAmount: data.totalAmount,
-    isSigned: false,
-    isDraft: false,
-    url: data.url,
-  };
   try {
+    const insertionOrder = await InsertionOrder.findByPk(id);
+    if (!insertionOrder) {
+      return res
+        .status(404)
+        .json({ error: true, msg: "Insertion order not found" });
+    }
+    const newData = {
+      date: data.ioDate,
+      companyId: data.companies.id,
+      contactId: data.contacts.id,
+      adminId: data.adminId,
+      discount: data.discount,
+      usdGst: data.usdGst,
+      netAmount: data.netAmount,
+      totalAmount: data.totalAmount,
+      isSigned: false,
+      isDraft: false,
+    };
+    // Save the PDF first, so an insertion order is never saved without one
+    newData.url = await savePdf(
+      "insertion-orders",
+      insertionOrder.id,
+      req.file.buffer
+    );
     const newRow = await InsertionOrder.update(newData, { where: { id: id } });
     return res.json(newRow);
   } catch (err) {
-    return res.status(400).json({ error: true, msg: err });
+    console.error("Could not save insertion order:", err.message);
+    return res.status(400).json({ error: true, msg: "Insertion order could not be saved" });
   }
 }
 
@@ -149,12 +162,27 @@ async function getDataForInvoice(req, res) {
 
 async function updateStatus(req, res) {
   const { id } = req.params;
-  const data = req.body;
   try {
-    const newRow = await InsertionOrder.update(data, { where: { id: id } });
+    const insertionOrder = await InsertionOrder.findByPk(id);
+    if (!insertionOrder) {
+      return res
+        .status(404)
+        .json({ error: true, msg: "Insertion order not found" });
+    }
+    // The signed PDF replaces the original one
+    const url = await savePdf(
+      "insertion-orders",
+      insertionOrder.id,
+      req.file.buffer
+    );
+    const newRow = await InsertionOrder.update(
+      { isSigned: req.body.isSigned, url },
+      { where: { id: id } }
+    );
     return res.json(newRow);
   } catch (err) {
-    return res.status(400).json({ error: true, msg: err });
+    console.error("Could not save signed insertion order:", err.message);
+    return res.status(400).json({ error: true, msg: "Signed insertion order could not be saved" });
   }
 }
 
