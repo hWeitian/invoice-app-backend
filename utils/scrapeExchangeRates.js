@@ -30,8 +30,8 @@ const scrapeRates = async (
 
   // Select Start Year
   const startYearOption = (
-    await page.$x(
-      `//*[@id = "ContentPlaceHolder1_StartYearDropDownList"]/option[text() = "${startYear}"]`
+    await page.$$(
+      `::-p-xpath(//*[@id = "ContentPlaceHolder1_StartYearDropDownList"]/option[text() = "${startYear}"])`
     )
   )[0];
   const startYearValue = await (
@@ -44,8 +44,8 @@ const scrapeRates = async (
 
   // Select End Year
   const endYearOption = (
-    await page.$x(
-      `//*[@id = "ContentPlaceHolder1_EndYearDropDownList"]/option[text() = "${endYear}"]`
+    await page.$$(
+      `::-p-xpath(//*[@id = "ContentPlaceHolder1_EndYearDropDownList"]/option[text() = "${endYear}"])`
     )
   )[0];
   const endYearValue = await (
@@ -55,8 +55,8 @@ const scrapeRates = async (
 
   // Select Start Month
   const startMonthOption = (
-    await page.$x(
-      `//*[@id = "ContentPlaceHolder1_StartMonthDropDownList"]/option[text() = "${startMonth}"]`
+    await page.$$(
+      `::-p-xpath(//*[@id = "ContentPlaceHolder1_StartMonthDropDownList"]/option[text() = "${startMonth}"])`
     )
   )[0];
   const startMonthValue = await (
@@ -69,8 +69,8 @@ const scrapeRates = async (
 
   // Select End Month
   const endMonthOption = (
-    await page.$x(
-      `//*[@id = "ContentPlaceHolder1_EndMonthDropDownList"]/option[text() = "${endMonth}"]`
+    await page.$$(
+      `::-p-xpath(//*[@id = "ContentPlaceHolder1_EndMonthDropDownList"]/option[text() = "${endMonth}"])`
     )
   )[0];
   const endMonthValue = await (
@@ -80,8 +80,8 @@ const scrapeRates = async (
 
   // Select Frequency
   const frequencyOption = (
-    await page.$x(
-      `//*[@id = "ContentPlaceHolder1_FrequencyDropDownList"]/option[text() = "${frequency}"]`
+    await page.$$(
+      `::-p-xpath(//*[@id = "ContentPlaceHolder1_FrequencyDropDownList"]/option[text() = "${frequency}"])`
     )
   )[0];
   const frequencyValue = await (
