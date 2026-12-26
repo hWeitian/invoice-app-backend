@@ -2,21 +2,23 @@ const { raw } = require("express");
 const { db, sequelize } = require("../db/models/index");
 const { Op, where } = require("sequelize");
 const { savePdf } = require("../utils/pdfStorage");
+const { withPdfLinks } = require("./pdf");
 
 const { Invoice, Company, InvoicePayment, Payment, ExchangeRate, Order } = db;
 
 async function getAll(req, res) {
   try {
     const invoices = await sequelize.query(
-      `SELECT inv.id as "Invoice Number", inv.invoice_date as "Invoice Date", c.name as "Company Name", magazines.month || ' ' || magazines.year as "Issue", orders.inv_description as "Item Description", orders.insertion_order_id as "Insertion Order", inv.discount as "Discount", inv.total_amount as "Sub Total", inv.usd_gst as "GST in USD", inv.net_amount as "Total Amount", inv.due_date as "Due Date", inv.amount_paid as "Amount Paid", inv.purchase_order as "Purchase Order", inv.url as "Link", inv.sgd_gst as "GST in SGD", rates.rate as "Exchange Rate", payments.payee as "Payee", payments.amount as "Paid Amount", inv.created_at as "Created At", inv.updated_at as "Updated At" FROM invoices as "inv" JOIN exchange_rates as rates ON rates.id = inv.exchange_rate_id JOIN companies as c ON c.id = inv.company_id JOIN orders on orders.invoice_id = inv.id LEFT JOIN "invoicePayments" ON "invoicePayments".invoice_id = inv.id LEFT JOIN payments ON payments.id = "invoicePayments".payment_id LEFT JOIN magazines ON magazines.id = orders.magazine_id;`,
+      `SELECT inv.id as "Invoice Number", inv.invoice_date as "Invoice Date", c.name as "Company Name", magazines.month || ' ' || magazines.year as "Issue", orders.inv_description as "Item Description", orders.insertion_order_id as "Insertion Order", inv.discount as "Discount", inv.total_amount as "Sub Total", inv.usd_gst as "GST in USD", inv.net_amount as "Total Amount", inv.due_date as "Due Date", inv.amount_paid as "Amount Paid", inv.purchase_order as "Purchase Order", inv.url as "Link", inv.sgd_gst as "GST in SGD", rates.rate as "Exchange Rate", payments.payee as "Payee", payments.amount as "Paid Amount", inv.created_at as "Created At", inv.updated_at as "Updated At" FROM invoices as "inv" JOIN exchange_rates as rates ON rates.id = inv.exchange_rate_id JOIN companies as c ON c.id = inv.company_id JOIN orders on orders.invoice_id = inv.id LEFT JOIN "invoicePayments" ON "invoicePayments".invoice_id = inv.id LEFT JOIN payments ON payments.id = "invoicePayments".payment_id LEFT JOIN magazines ON magazines.id = orders.magazine_id ORDER BY inv.id ASC;`,
       {
         model: Invoice,
         mapToModel: true, // pass true here if you have any mapped fields
       }
     );
-    return res.json(invoices);
+    return res.json(await withPdfLinks(invoices));
   } catch (err) {
-    return res.status(400).json({ error: true, msg: err });
+    console.error("Could not export invoices:", err.message);
+    return res.status(400).json({ error: true, msg: "Export failed" });
   }
 }
 

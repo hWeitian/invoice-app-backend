@@ -12,6 +12,12 @@ const PATH_PATTERN = new RegExp(
   `^(${TEST_PREFIX})?(${FOLDERS.join("|")})/[A-Za-z0-9_-]+\\.pdf$`,
 );
 
+// How long the PDF links in an exported Excel file work. Google allows at most
+// 7 days.
+// TODO: 2 minutes is for testing on staging. Change to 24 * 60 * 60 * 1000 (1 day)
+// before using this on the live app.
+const PDF_LINK_LIFETIME_MS = 2 * 60 * 1000;
+
 let bucket;
 
 /**
@@ -98,6 +104,25 @@ async function readPdf(path) {
 }
 
 /**
+ * Create a link that opens a PDF without logging in, until it expires
+ * @param {string} storedValue value in the "url" column
+ * @returns {Promise<string|null>} link, or null if there is no PDF
+ */
+async function createPdfLink(storedValue) {
+  const path = getPdfPath(storedValue);
+  if (!path) return null;
+
+  const [link] = await getBucket()
+    .file(path)
+    .getSignedUrl({
+      version: "v4",
+      action: "read",
+      expires: Date.now() + PDF_LINK_LIFETIME_MS,
+    });
+  return link;
+}
+
+/**
  * Delete a PDF. Outside production, only test PDFs can be deleted.
  * @param {string} path
  */
@@ -115,5 +140,6 @@ module.exports = {
   getPdfPath,
   savePdf,
   readPdf,
+  createPdfLink,
   deletePdf,
 };
