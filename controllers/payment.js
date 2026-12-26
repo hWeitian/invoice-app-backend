@@ -1,4 +1,5 @@
-const { db } = require("../db/models/index");
+const { db, sequelize } = require("../db/models/index");
+const { getPdfPath, savePdf, deletePdf } = require("../utils/pdfStorage");
 
 const { Payment, InvoicePayment, Invoice } = db;
 
@@ -13,29 +14,41 @@ async function getAll(req, res) {
 
 async function addOne(req, res) {
   const data = req.body;
-
-  const payments = data.paymentItems.map((item) => {
-    return {
-      payee: data.payee,
-      paymentDate: data.date,
-      amount: item.amount,
-      url: data.url,
-    };
-  });
-
+  let url;
   try {
-    const newPayments = await Payment.bulkCreate(payments);
-    const newInvoicePayments = newPayments.map((payment, index) => {
+    url = await savePdf("payments", Date.now(), req.file.buffer);
+    const payments = data.paymentItems.map((item) => {
       return {
-        invoiceId: data.paymentItems[index].invoices.id,
-        paymentId: payment.dataValues.id,
+        payee: data.payee,
+        paymentDate: data.date,
+        amount: item.amount,
+        url: url,
       };
     });
 
-    const addedPayment = await InvoicePayment.bulkCreate(newInvoicePayments);
+    // Save the payments and their links to invoices together, or not at all
+    const addedPayment = await sequelize.transaction(async (transaction) => {
+      const newPayments = await Payment.bulkCreate(payments, { transaction });
+      const newInvoicePayments = newPayments.map((payment, index) => {
+        return {
+          invoiceId: data.paymentItems[index].invoices.id,
+          paymentId: payment.dataValues.id,
+        };
+      });
+      return InvoicePayment.bulkCreate(newInvoicePayments, { transaction });
+    });
     return res.json(addedPayment);
   } catch (err) {
-    return res.status(400).json({ error: true, msg: err });
+    console.error("Could not save payment:", err.message);
+    // Nothing was saved in the database, so do not leave the PDF behind
+    if (url) {
+      await deletePdf(url).catch((e) =>
+        console.error("Could not delete PDF:", url, e.message)
+      );
+    }
+    return res
+      .status(400)
+      .json({ error: true, msg: "Payment could not be saved" });
   }
 }
 
@@ -53,19 +66,28 @@ async function getForOneInvoice(req, res) {
 
 async function deleteOne(req, res) {
   const { id } = req.params;
-  const { url } = req.body;
   try {
-    const { count, rows } = await Payment.findAndCountAll({
-      where: { url: url },
-    });
-    const response = await Payment.destroy({
-      where: { id: id },
-    });
-    if (count > 1) {
-      return res.send("Not Unique");
-    } else {
-      return res.send("Unique");
+    const payment = await Payment.findByPk(id);
+    if (!payment) {
+      return res.status(404).json({ error: true, msg: "Payment not found" });
     }
+    await payment.destroy();
+
+    // One PDF can be shared by several payments, so only delete the PDF
+    // when no other payment is using it
+    const path = getPdfPath(payment.url);
+    if (path) {
+      const others = await Payment.count({ where: { url: payment.url } });
+      if (others === 0) {
+        try {
+          await deletePdf(path);
+        } catch (err) {
+          // The payment is already deleted, so do not report a failure
+          console.error("Could not delete PDF:", path, err.message);
+        }
+      }
+    }
+    return res.json({ msg: "Delete Successful" });
   } catch (err) {
     return res.status(400).json({ error: true, msg: err });
   }

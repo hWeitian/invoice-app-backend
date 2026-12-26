@@ -1,6 +1,7 @@
 const { raw } = require("express");
 const { db, sequelize } = require("../db/models/index");
 const { Op, where } = require("sequelize");
+const { savePdf } = require("../utils/pdfStorage");
 
 const { Invoice, Company, InvoicePayment, Payment, ExchangeRate, Order } = db;
 
@@ -57,28 +58,34 @@ async function insertEmptyRow(req, res) {
 async function updateRow(req, res) {
   const { id } = req.params;
   const data = req.body;
-  const newData = {
-    companyId: data.companies.id,
-    contactId: data.contacts.id,
-    invoiceDate: data.invoiceDate,
-    dueDate: data.dueDate,
-    discount: data.discount,
-    netAmount: data.netAmount,
-    totalAmount: data.totalAmount,
-    usdGst: data.usdGst,
-    sgdGst: data.sgdGst,
-    exchangeRateId: data.exchangeRate.id,
-    amountPaid: 0,
-    adminId: data.adminId,
-    isDraft: false,
-    url: data.url,
-    purchaseOrder: data.purchaseOrder,
-  };
   try {
+    const invoice = await Invoice.findByPk(id);
+    if (!invoice) {
+      return res.status(404).json({ error: true, msg: "Invoice not found" });
+    }
+    const newData = {
+      companyId: data.companies.id,
+      contactId: data.contacts.id,
+      invoiceDate: data.invoiceDate,
+      dueDate: data.dueDate,
+      discount: data.discount,
+      netAmount: data.netAmount,
+      totalAmount: data.totalAmount,
+      usdGst: data.usdGst,
+      sgdGst: data.sgdGst,
+      exchangeRateId: data.exchangeRate.id,
+      amountPaid: 0,
+      adminId: data.adminId,
+      isDraft: false,
+      purchaseOrder: data.purchaseOrder,
+    };
+    // Save the PDF first, so an invoice is never saved without one
+    newData.url = await savePdf("invoices", invoice.id, req.file.buffer);
     const newRow = await Invoice.update(newData, { where: { id: id } });
     return res.json(newRow);
   } catch (err) {
-    return res.status(400).json({ error: true, msg: err });
+    console.error("Could not save invoice:", err.message);
+    return res.status(400).json({ error: true, msg: "Invoice could not be saved" });
   }
 }
 
