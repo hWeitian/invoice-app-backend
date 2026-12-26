@@ -1,4 +1,4 @@
-const { db } = require("../db/models/index");
+const { db, sequelize } = require("../db/models/index");
 const { Op } = require("sequelize");
 
 const { Order, orderRegion, Region, Invoice, Company, Product, Payment } = db;
@@ -14,89 +14,41 @@ async function getAll(req, res) {
 
 async function addOrders(req, res) {
   const data = req.body;
-  const orders = data.orderItems;
-  // If there are multiple orders, do the following
-  if (orders.length > 1) {
-    let bulkData = [];
-    orders.forEach((order, index) => {
-      const newData = {
-        magazineId: data.magazine.id,
-        productId: order.products.id,
-        colour: order.colour,
-        position: order.position,
-        pages: null,
-        invDescription: null,
-        salesNote: data.notes,
-        cost: order.amount,
-        insertionOrderId: data.insertionId,
-        invoiceId: null,
-        index: index,
-      };
-      bulkData.push(newData);
-    });
-    try {
-      // Insert the data into Orders table
-      const newOrder = await Order.bulkCreate(bulkData);
-      let bulkOrderRegionData = [];
-      for (let i = 0; i < newOrder.length; i++) {
-        const regions = orders[i].regions;
-        for (let j = 0; j < regions.length; j++) {
-          const obj = {
-            regionId: regions[j].id,
-            orderId: newOrder[i].dataValues.id,
-          };
-          bulkOrderRegionData.push(obj);
-        }
-      }
-      const response = await orderRegion.bulkCreate(bulkOrderRegionData);
-      return res.json(response);
-    } catch (err) {
-      return res.status(400).json({ error: true, msg: err });
-    }
-  } else {
-    // If there is only 1 order item, do the following
-    const newData = {
+  try {
+    const orders = data.orderItems.map((item, index) => ({
       magazineId: data.magazine.id,
-      productId: orders[0].products.id,
-      colour: orders[0].colour,
-      position: orders[0].position,
+      productId: item.products.id,
+      colour: item.colour,
+      position: item.position,
       pages: null,
       invDescription: null,
       salesNote: data.notes,
-      cost: orders[0].amount,
+      cost: item.amount,
       insertionOrderId: data.insertionId,
       invoiceId: null,
-      index: 0,
-    };
-    try {
-      // Insert data into Orders table
-      const newOrder = await Order.create(newData);
-      // Check the number of regions the order item belongs to
-      if (orders[0].regions.length === 1) {
-        // If order item only has 1 region, do the following
-        const newOrderRegion = {
-          regionId: orders[0].regions[0].id,
-          orderId: newOrder.dataValues.id,
-        };
-        const response = await orderRegion.create(newOrderRegion);
-        return res.json(response);
-      } else {
-        // If order item has multiple regions, do the following
-        let bulkOrderRegionData = [];
-        const regions = orders[0].regions;
-        regions.forEach((region) => {
-          const newOrderRegion = {
+      index: index,
+    }));
+
+    // Save the orders and their regions together, or not at all.
+    // This way, a retry after a failure does not create duplicate orders.
+    const addedOrderRegions = await sequelize.transaction(
+      async (transaction) => {
+        const newOrders = await Order.bulkCreate(orders, { transaction });
+        const newOrderRegions = newOrders.flatMap((order, index) =>
+          data.orderItems[index].regions.map((region) => ({
             regionId: region.id,
-            orderId: newOrder.dataValues.id,
-          };
-          bulkOrderRegionData.push(newOrderRegion);
-        });
-        const response = await orderRegion.bulkCreate(bulkOrderRegionData);
-        return res.json(response);
+            orderId: order.id,
+          }))
+        );
+        return orderRegion.bulkCreate(newOrderRegions, { transaction });
       }
-    } catch (err) {
-      return res.status(400).json({ error: true, msg: err });
-    }
+    );
+    return res.json(addedOrderRegions);
+  } catch (err) {
+    console.error("Could not save orders:", err.message);
+    return res
+      .status(400)
+      .json({ error: true, msg: "Orders could not be saved" });
   }
 }
 
@@ -144,32 +96,42 @@ async function addOrUpdate(req, res) {
   }
 
   try {
-    // If there are items to update, do the following
-    if (idToUpdate.length > 0) {
-      const toUpdate = await Order.findAll({ where: { id: idToUpdate } });
-      const dataToUpdate = toUpdate.map((item) => item.dataValues);
+    // Save the updated and new items together, or not at all
+    await sequelize.transaction(async (transaction) => {
+      // If there are items to update, do the following
+      if (idToUpdate.length > 0) {
+        const toUpdate = await Order.findAll({
+          where: { id: idToUpdate },
+          transaction,
+        });
+        const dataToUpdate = toUpdate.map((item) => item.dataValues);
 
-      const updatedData = dataToUpdate.map((item, index) => {
-        item.invoiceId = data.invoiceNum;
-        if (item.id === idToUpdateData[index].id) {
-          item.invDescription = idToUpdateData[index].description;
-        }
-        return item;
-      });
+        const updatedData = dataToUpdate.map((item, index) => {
+          item.invoiceId = data.invoiceNum;
+          if (item.id === idToUpdateData[index].id) {
+            item.invDescription = idToUpdateData[index].description;
+          }
+          return item;
+        });
 
-      await Order.bulkCreate(updatedData, {
-        updateOnDuplicate: ["invoiceId", "invDescription"],
-        where: { id: ["id"] },
-      });
-    }
+        await Order.bulkCreate(updatedData, {
+          updateOnDuplicate: ["invoiceId", "invDescription"],
+          where: { id: ["id"] },
+          transaction,
+        });
+      }
 
-    // If there are new items to be added into the database, do the following
-    if (newDataToCreate.length > 0) {
-      await Order.bulkCreate(newDataToCreate);
-    }
+      // If there are new items to be added into the database, do the following
+      if (newDataToCreate.length > 0) {
+        await Order.bulkCreate(newDataToCreate, { transaction });
+      }
+    });
     return res.json({ message: "update successfull" });
   } catch (err) {
-    return res.status(400).json({ error: true, msg: err });
+    console.error("Could not save invoice items:", err.message);
+    return res
+      .status(400)
+      .json({ error: true, msg: "Invoice items could not be saved" });
   }
 }
 
